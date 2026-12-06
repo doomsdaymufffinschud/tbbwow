@@ -1,149 +1,158 @@
- -- MOBILE COMBAT V51 - MULTI-M1 UNIVERSAL FIX
+ -- MOBILE COMBAT V51 - SEPARATE HOLD/ROTATE FROM SKILL/ATTACK
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
-local VIM = game:GetService("VirtualInputManager")
 local RunService = game:GetService("RunService")
 local CAS = game:GetService("ContextActionService")
 local LP = Players.LocalPlayer
 
-local Offset_X = 30
+local Offset_X = 0
 
--- Danh sách từ khóa phổ biến cho các dạng M1 / đánh / bắn của nhiều con
-local M1_KEYWORDS = {
-	"m1", "attack", "fire", "shoot", "primary",
-	"leftclick", "swing", "slash", "use", "weapon", "micro"
-}
-
-local function MatchesM1Keyword(str)
-	if not str or str == "" then return false end
-	local lower = str:lower()
-	for _, kw in ipairs(M1_KEYWORDS) do
-		if lower:find(kw, 1, true) then
-			return true
-		end
-	end
-	return false
-end
-
--- Gỡ các action dạng M1 / đánh / bắn của nhiều loại unit/vũ khí
-local function UnbindAllM1Actions()
+local function ClearOldUI()
 	pcall(function()
-		local commonActions = {
-			"M1", "Attack", "Fire", "Shoot", "Primary",
-			"PrimaryAttack", "LeftClick", "Swing", "Slash",
-			"Use", "WeaponAttack", "Micro H.I.D", "Skill", "TouchTapInWorld"
-		}
-		for _, actName in ipairs(commonActions) do
-			CAS:UnbindAction(actName)
-		end
-	end)
-end
-
-UnbindAllM1Actions()
-
--- Reset UI cũ
-local old = LP.PlayerGui:FindFirstChild("CombatV51")
-if old then old:Destroy() end
-
-local Gui = Instance.new("ScreenGui", LP.PlayerGui)
-Gui.Name = "CombatV51"
-Gui.ResetOnSpawn = false
-Gui.IgnoreGuiInset = true
-Gui.DisplayOrder = 9999
-
--- TÂM ĐỎ ĐỊNH VỊ
-local Cross = Instance.new("Frame", Gui)
-Cross.Size = UDim2.new(0, 6, 0, 6)
-Cross.Position = UDim2.new(0.5, -3 + Offset_X, 0.5, -3)
-Cross.BackgroundColor3 = Color3.new(1, 0, 0)
-Cross.BorderSizePixel = 0
-Cross.ZIndex = 1000
-Instance.new("UICorner", Cross).CornerRadius = UDim.new(1, 0)
-
-local isFiring = false
-
--- Vô hiệu hóa các nút đánh/M1 gốc và khung UI tàng hình phủ rộng gây nuốt thao tác xoay
-local function NeutralizeM1AndOverlayUI()
-	pcall(function()
-		local cam = workspace.CurrentCamera
-		local view = cam and cam.ViewportSize or Vector2.new(1280, 720)
 		for _, gui in ipairs(LP.PlayerGui:GetChildren()) do
-			if gui ~= Gui and gui:IsA("ScreenGui") then
-				for _, obj in ipairs(gui:GetDescendants()) do
-					if obj:IsA("GuiObject") then
-						local n = obj.Name
-						local t = (obj:IsA("TextButton") or obj:IsA("TextLabel")) and obj.Text or ""
-						if MatchesM1Keyword(n) or MatchesM1Keyword(t) then
-							obj.Visible = false
-							obj.Active = false
-						end
-						if obj.Active and obj.BackgroundTransparency >= 0.85 then
-							if obj.AbsoluteSize.X > view.X * 0.6 and obj.AbsoluteSize.Y > view.Y * 0.6 then
-								obj.Active = false
-							end
-						end
-					end
-				end
+			if gui.Name == "CombatV51" then
+				gui:Destroy()
 			end
 		end
 	end)
 end
 
-NeutralizeM1AndOverlayUI()
+local function UnbindCombatActions()
+	pcall(function()
+		for _, name in ipairs({
+			"M1", "Attack", "Fire", "Shoot", "Primary",
+			"PrimaryAttack", "LeftClick", "Swing", "Slash",
+			"Use", "WeaponAttack", "Micro H.I.D", "ShankWave", "TouchTapInWorld"
+		}) do
+			CAS:UnbindAction(name)
+		end
+	end)
+end
 
--- HỆ THỐNG NÚT BẤM CHIẾN ĐẤU (ÁP DỤNG CHUNG CHO CÁC DẠNG M1 QUA TÂM CỐ ĐỊNH)
-local function CreateBtn(name, txt, pos, sz, color, action)
-	local b = Instance.new("TextButton", Gui)
+ClearOldUI()
+UnbindCombatActions()
+
+local Gui = Instance.new("ScreenGui")
+Gui.Name = "CombatV51"
+Gui.ResetOnSpawn = false
+Gui.IgnoreGuiInset = true
+Gui.DisplayOrder = 999999
+Gui.Parent = LP:WaitForChild("PlayerGui")
+
+-- TÂM ĐỎ ĐỊNH VỊ
+local Cross = Instance.new("Frame")
+Cross.Name = "AimCrosshair"
+Cross.Size = UDim2.new(0, 10, 0, 10)
+Cross.Position = UDim2.new(0.5, -5 + Offset_X, 0.5, -5)
+Cross.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
+Cross.BorderSizePixel = 0
+Cross.ZIndex = 10000
+Cross.Parent = Gui
+Instance.new("UICorner", Cross).CornerRadius = UDim.new(1, 0)
+
+local isFiring = false
+
+local function GetActiveTool()
+	local char = LP.Character
+	if char then
+		for _, item in ipairs(char:GetChildren()) do
+			if item:IsA("Tool") then
+				return item
+			end
+		end
+	end
+	local bp = LP:FindFirstChild("Backpack")
+	if bp then
+		for _, item in ipairs(bp:GetChildren()) do
+			if item:IsA("Tool") then
+				return item
+			end
+		end
+	end
+	return nil
+end
+
+local function TriggerAttackStep()
+	local char = LP.Character
+	if not char then return end
+
+	local tool = GetActiveTool()
+	if tool then
+		if tool.Parent ~= char then
+			local hum = char:FindFirstChildOfClass("Humanoid")
+			if hum then
+				pcall(function() hum:EquipTool(tool) end)
+			end
+		end
+		pcall(function()
+			tool:Activate()
+		end)
+	end
+end
+
+-- Gửi phím thật qua VirtualInputManager (nếu executor hỗ trợ) cho Q / E / G / JUMP
+local VIM = nil
+pcall(function()
+	VIM = game:GetService("VirtualInputManager")
+end)
+
+local function SendKey(keyCode, isDown)
+	if not VIM then return end
+	pcall(function()
+		VIM:SendKeyEvent(isDown, keyCode, false, game)
+	end)
+end
+
+local function CreateBtn(name, txt, pos, sz, color, mode)
+	local b = Instance.new("TextButton")
 	b.Name = name
 	b.Text = txt
 	b.Position = pos
 	b.Size = sz
 	b.BackgroundColor3 = color
-	b.BackgroundTransparency = 0.4
+	b.BackgroundTransparency = 0.25
 	b.TextColor3 = Color3.new(1, 1, 1)
-	b.TextSize = 22
-	b.ZIndex = 500
+	b.TextSize = 20
+	b.ZIndex = 5000
 	b.Font = Enum.Font.SourceSansBold
 	b.TextWrapped = true
+	b.Parent = Gui
 	Instance.new("UICorner", b).CornerRadius = UDim.new(1, 0)
 
 	b.InputBegan:Connect(function(i)
 		if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
-			b.BackgroundTransparency = 0.1
-			if action == "FIRE" then
+			b.BackgroundTransparency = 0.05
+			if mode == "FIRE" then
 				isFiring = true
 				task.spawn(function()
 					while isFiring do
-						local cam = workspace.CurrentCamera
-						local cx = cam.ViewportSize.X / 2 + Offset_X
-						local cy = cam.ViewportSize.Y / 2
-						pcall(function()
-							VIM:SendMouseButtonEvent(cx, cy, 0, true, game, 1)
-						end)
-						task.wait(0.04)
-						pcall(function()
-							VIM:SendMouseButtonEvent(cx, cy, 0, false, game, 1)
-						end)
-						task.wait(0.04)
+						TriggerAttackStep()
+						task.wait(0.08)
 					end
 				end)
-			elseif action == "JUMP" then
-				pcall(function() VIM:SendKeyEvent(true, Enum.KeyCode.Space, false, game) end)
-			else
-				pcall(function() VIM:SendKeyEvent(true, action, false, game) end)
+			elseif mode == "JUMP" then
+				local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
+				if hum then hum.Jump = true end
+				SendKey(Enum.KeyCode.Space, true)
+			elseif typeof(mode) == "EnumItem" then
+				SendKey(mode, true)
 			end
 		end
 	end)
 
 	b.InputEnded:Connect(function(i)
 		if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
-			b.BackgroundTransparency = 0.4
-			if action == "FIRE" then
+			b.BackgroundTransparency = 0.25
+			if mode == "FIRE" then
 				isFiring = false
-			elseif action == "JUMP" then
-				pcall(function() VIM:SendKeyEvent(false, Enum.KeyCode.Space, false, game) end)
-			else
-				pcall(function() VIM:SendKeyEvent(false, action, false, game) end)
+				local tool = GetActiveTool()
+				if tool then
+					pcall(function() tool:Deactivate() end)
+				end
+			elseif mode == "JUMP" then
+				SendKey(Enum.KeyCode.Space, false)
+			elseif typeof(mode) == "EnumItem" then
+				SendKey(mode, false)
 			end
 		end
 	end)
@@ -153,27 +162,29 @@ CreateBtn("Q", "Q", UDim2.new(1, -95, 1, -210), UDim2.new(0, 65, 0, 65), Color3.
 CreateBtn("E", "E", UDim2.new(1, -180, 1, -120), UDim2.new(0, 65, 0, 65), Color3.fromRGB(0, 120, 255), Enum.KeyCode.E)
 CreateBtn("G", "G", UDim2.new(1, -95, 1, -285), UDim2.new(0, 65, 0, 65), Color3.fromRGB(0, 200, 100), Enum.KeyCode.G)
 CreateBtn("JUMP", "JUMP", UDim2.new(1, -120, 1, -145), UDim2.new(0, 90, 0, 90), Color3.fromRGB(80, 80, 80), "JUMP")
-CreateBtn("FIRE", "FIRE", UDim2.new(1, -210, 1, -210), UDim2.new(0, 80, 0, 80), Color3.new(0.8, 0, 0), "FIRE")
+CreateBtn("FIRE", "FIRE", UDim2.new(1, -210, 1, -210), UDim2.new(0, 80, 0, 80), Color3.fromRGB(210, 20, 20), "FIRE")
 
--- JOYSTICK DI CHUYỂN
-local JoystickFrame = Instance.new("Frame", Gui)
+-- JOYSTICK BÊN TRÁI
+local JoystickFrame = Instance.new("Frame")
 JoystickFrame.Name = "StableMobileControls"
 JoystickFrame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-JoystickFrame.BackgroundTransparency = 0.7
+JoystickFrame.BackgroundTransparency = 0.65
 JoystickFrame.Position = UDim2.new(0, 60, 1, -220)
 JoystickFrame.Size = UDim2.new(0, 150, 0, 150)
-JoystickFrame.ZIndex = 500
+JoystickFrame.ZIndex = 5000
 JoystickFrame.Active = true
+JoystickFrame.Parent = Gui
 Instance.new("UICorner", JoystickFrame).CornerRadius = UDim.new(1, 0)
 
-local Stick = Instance.new("Frame", JoystickFrame)
+local Stick = Instance.new("Frame")
 Stick.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 Stick.Position = UDim2.new(0.25, 0, 0.25, 0)
 Stick.Size = UDim2.new(0.5, 0, 0.5, 0)
-Stick.ZIndex = 510
+Stick.ZIndex = 5010
+Stick.Parent = JoystickFrame
 Instance.new("UICorner", Stick).CornerRadius = UDim.new(1, 0)
 
-local moveVector = Vector3.new(0, 0, 0)
+local moveVector = Vector3.zero
 local activeTouch = nil
 
 JoystickFrame.InputBegan:Connect(function(input)
@@ -185,8 +196,7 @@ end)
 UIS.InputChanged:Connect(function(input)
 	if input == activeTouch then
 		local center = JoystickFrame.AbsolutePosition + (JoystickFrame.AbsoluteSize / 2)
-		local inputPos = Vector2.new(input.Position.X, input.Position.Y)
-		local diff = inputPos - center
+		local diff = Vector2.new(input.Position.X, input.Position.Y) - center
 		local dist = math.min(diff.Magnitude, 75)
 		local angle = math.atan2(diff.Y, diff.X)
 
@@ -199,50 +209,47 @@ UIS.InputEnded:Connect(function(input)
 	if input == activeTouch then
 		activeTouch = nil
 		Stick.Position = UDim2.new(0.25, 0, 0.25, 0)
-		moveVector = Vector3.new(0, 0, 0)
+		moveVector = Vector3.zero
 	end
 end)
 
--- Tự dọn lại khi đổi sang con/vũ khí mới có dạng M1 hoặc khi hồi sinh
-local function HookCharacter(char)
-	if not char then return end
-	task.wait(0.35)
-	UnbindAllM1Actions()
-	NeutralizeM1AndOverlayUI()
-
-	char.ChildAdded:Connect(function(child)
-		if child:IsA("Tool") or MatchesM1Keyword(child.Name) then
-			task.wait(0.1)
-			UnbindAllM1Actions()
-			NeutralizeM1AndOverlayUI()
+-- Ẩn các nút/chữ kỹ năng/tấn công gốc và tắt Active trên các khung phủ lớn để giảm giữ màn hình kích hoạt chiêu
+local function CleanHoldToSkillUI()
+	pcall(function()
+		local cam = workspace.CurrentCamera
+		local view = cam and cam.ViewportSize or Vector2.new(1280, 720)
+		for _, gui in ipairs(LP.PlayerGui:GetChildren()) do
+			if gui ~= Gui and gui:IsA("ScreenGui") then
+				for _, obj in ipairs(gui:GetDescendants()) do
+					if obj:IsA("GuiObject") then
+						local nm = obj.Name:lower()
+						local txt = (obj:IsA("TextLabel") or obj:IsA("TextButton")) and obj.Text:lower() or ""
+						if nm:find("shank") or txt:find("shank") or nm:find("attack") or nm:find("m1") or nm:find("skill") then
+							obj.Visible = false
+							obj.Active = false
+						elseif obj.Active and obj.BackgroundTransparency >= 0.85 then
+							if obj.AbsoluteSize.X > view.X * 0.5 and obj.AbsoluteSize.Y > view.Y * 0.5 then
+								obj.Active = false
+							end
+						end
+					end
+				end
+			end
 		end
 	end)
 end
 
-if LP.Character then
-	task.spawn(HookCharacter, LP.Character)
-end
-LP.CharacterAdded:Connect(HookCharacter)
+CleanHoldToSkillUI()
 
--- Kiểm tra nhẹ định kỳ để áp dụng khi có con/UI mới xuất hiện
-task.spawn(function()
-	while Gui.Parent do
-		task.wait(1.5)
-		UnbindAllM1Actions()
-		NeutralizeM1AndOverlayUI()
-	end
+LP.CharacterAdded:Connect(function()
+	task.wait(0.35)
+	UnbindCombatActions()
+	CleanHoldToSkillUI()
 end)
 
--- VÒNG LẶP DI CHUYỂN
 RunService.RenderStepped:Connect(function()
 	local cam = workspace.CurrentCamera
 	local char = LP.Character
 	if char and char:FindFirstChild("Humanoid") and moveVector.Magnitude > 0 then
 		local look = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
-		local right = Vector3.new(cam.CFrame.RightVector.X, 0, cam.CFrame.RightVector.Z)
-		if look.Magnitude > 0 and right.Magnitude > 0 then
-			local finalDir = (look.Unit * -moveVector.Z) + (right.Unit * moveVector.X)
-			char.Humanoid:Move(finalDir, false)
-		end
-	end
-end)
+		local right = Vector3.new(cam.CFrame.RightVector.X, 0,
