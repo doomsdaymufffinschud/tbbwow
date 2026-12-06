@@ -1,4 +1,4 @@
- -- MOBILE COMBAT V51 - FIX GAMEPROCESSED=TRUE & LOCK AIM TO CROSSHAIR
+ -- MOBILE COMBAT V51 - MULTI-M1 UNIVERSAL FIX
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local VIM = game:GetService("VirtualInputManager")
@@ -8,17 +8,38 @@ local LP = Players.LocalPlayer
 
 local Offset_X = 30
 
--- Gỡ bỏ action mặc định của game nếu có
-local function UnbindMobileCombat()
+-- Danh sách từ khóa phổ biến cho các dạng M1 / đánh / bắn của nhiều con
+local M1_KEYWORDS = {
+	"m1", "attack", "fire", "shoot", "primary",
+	"leftclick", "swing", "slash", "use", "weapon", "micro"
+}
+
+local function MatchesM1Keyword(str)
+	if not str or str == "" then return false end
+	local lower = str:lower()
+	for _, kw in ipairs(M1_KEYWORDS) do
+		if lower:find(kw, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+-- Gỡ các action dạng M1 / đánh / bắn của nhiều loại unit/vũ khí
+local function UnbindAllM1Actions()
 	pcall(function()
-		CAS:UnbindAction("M1")
-		CAS:UnbindAction("Attack")
-		CAS:UnbindAction("Skill")
-		CAS:UnbindAction("Micro H.I.D")
-		CAS:UnbindAction("TouchTapInWorld")
+		local commonActions = {
+			"M1", "Attack", "Fire", "Shoot", "Primary",
+			"PrimaryAttack", "LeftClick", "Swing", "Slash",
+			"Use", "WeaponAttack", "Micro H.I.D", "Skill", "TouchTapInWorld"
+		}
+		for _, actName in ipairs(commonActions) do
+			CAS:UnbindAction(actName)
+		end
 	end)
 end
-UnbindMobileCombat()
+
+UnbindAllM1Actions()
 
 -- Reset UI cũ
 local old = LP.PlayerGui:FindFirstChild("CombatV51")
@@ -40,10 +61,9 @@ Cross.ZIndex = 1000
 Instance.new("UICorner", Cross).CornerRadius = UDim.new(1, 0)
 
 local isFiring = false
-local scriptTouchInputs = {} -- Lưu các ngón tay đang bấm nút của script
 
--- VÔ HIỆU HÓA KHUNG UI TÀNG HÌNH CỦA GAME GÂY GAMEPROCESSED=TRUE
-local function NeutralizeOverlayUI()
+-- Vô hiệu hóa các nút đánh/M1 gốc và khung UI tàng hình phủ rộng gây nuốt thao tác xoay
+local function NeutralizeM1AndOverlayUI()
 	pcall(function()
 		local cam = workspace.CurrentCamera
 		local view = cam and cam.ViewportSize or Vector2.new(1280, 720)
@@ -51,14 +71,12 @@ local function NeutralizeOverlayUI()
 			if gui ~= Gui and gui:IsA("ScreenGui") then
 				for _, obj in ipairs(gui:GetDescendants()) do
 					if obj:IsA("GuiObject") then
-						local n = obj.Name:lower()
-						local t = (obj:IsA("TextButton") or obj:IsA("TextLabel")) and obj.Text:lower() or ""
-						-- Tắt các nút tấn công/M1 của game
-						if n:find("attack") or n:find("m1") or n:find("micro") or t:find("attack") or t:find("m1") then
+						local n = obj.Name
+						local t = (obj:IsA("TextButton") or obj:IsA("TextLabel")) and obj.Text or ""
+						if MatchesM1Keyword(n) or MatchesM1Keyword(t) then
 							obj.Visible = false
 							obj.Active = false
 						end
-						-- Nếu có khung/nút vô hình phủ quá 60% màn hình gây nuốt thao tác xoay -> tắt Active để không chặn cảm ứng
 						if obj.Active and obj.BackgroundTransparency >= 0.85 then
 							if obj.AbsoluteSize.X > view.X * 0.6 and obj.AbsoluteSize.Y > view.Y * 0.6 then
 								obj.Active = false
@@ -71,9 +89,9 @@ local function NeutralizeOverlayUI()
 	end)
 end
 
-NeutralizeOverlayUI()
+NeutralizeM1AndOverlayUI()
 
--- HỆ THỐNG NÚT BẤM CHIẾN ĐẤU
+-- HỆ THỐNG NÚT BẤM CHIẾN ĐẤU (ÁP DỤNG CHUNG CHO CÁC DẠNG M1 QUA TÂM CỐ ĐỊNH)
 local function CreateBtn(name, txt, pos, sz, color, action)
 	local b = Instance.new("TextButton", Gui)
 	b.Name = name
@@ -91,7 +109,6 @@ local function CreateBtn(name, txt, pos, sz, color, action)
 
 	b.InputBegan:Connect(function(i)
 		if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
-			scriptTouchInputs[i] = true
 			b.BackgroundTransparency = 0.1
 			if action == "FIRE" then
 				isFiring = true
@@ -120,7 +137,6 @@ local function CreateBtn(name, txt, pos, sz, color, action)
 
 	b.InputEnded:Connect(function(i)
 		if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
-			scriptTouchInputs[i] = nil
 			b.BackgroundTransparency = 0.4
 			if action == "FIRE" then
 				isFiring = false
@@ -163,7 +179,6 @@ local activeTouch = nil
 JoystickFrame.InputBegan:Connect(function(input)
 	if (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1) and not activeTouch then
 		activeTouch = input
-		scriptTouchInputs[input] = true
 	end
 end)
 
@@ -183,25 +198,38 @@ end)
 UIS.InputEnded:Connect(function(input)
 	if input == activeTouch then
 		activeTouch = nil
-		scriptTouchInputs[input] = nil
 		Stick.Position = UDim2.new(0.25, 0, 0.25, 0)
 		moveVector = Vector3.new(0, 0, 0)
 	end
 end)
 
--- TỰ ĐỘNG LÀM SẠCH LẠI KHI HỒI SINH HOẶC ĐỔI UNIT (KHÔNG SPAM QUÁ NHANH ĐỂ TRÁNH LAG)
-LP.CharacterAdded:Connect(function()
-	task.wait(0.4)
-	UnbindMobileCombat()
-	NeutralizeOverlayUI()
-end)
+-- Tự dọn lại khi đổi sang con/vũ khí mới có dạng M1 hoặc khi hồi sinh
+local function HookCharacter(char)
+	if not char then return end
+	task.wait(0.35)
+	UnbindAllM1Actions()
+	NeutralizeM1AndOverlayUI()
 
--- Kiểm tra nhẹ mỗi 1.5 giây phòng khi game tự bật lại khung UI tàng hình
+	char.ChildAdded:Connect(function(child)
+		if child:IsA("Tool") or MatchesM1Keyword(child.Name) then
+			task.wait(0.1)
+			UnbindAllM1Actions()
+			NeutralizeM1AndOverlayUI()
+		end
+	end)
+end
+
+if LP.Character then
+	task.spawn(HookCharacter, LP.Character)
+end
+LP.CharacterAdded:Connect(HookCharacter)
+
+-- Kiểm tra nhẹ định kỳ để áp dụng khi có con/UI mới xuất hiện
 task.spawn(function()
 	while Gui.Parent do
 		task.wait(1.5)
-		UnbindMobileCombat()
-		NeutralizeOverlayUI()
+		UnbindAllM1Actions()
+		NeutralizeM1AndOverlayUI()
 	end
 end)
 
